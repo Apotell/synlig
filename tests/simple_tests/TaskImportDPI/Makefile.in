@@ -1,3 +1,0 @@
-TEST_FILES := $(TEST_DIR)/top.sv
-TOP_MODULE := top
-VERILATOR_FLAGS := $(TEST_DIR)/task.cpp

@@ -1,2 +1,0 @@
-TEST_FILES := $(root_dir)/../third_party/surelog/tests/OneDivider/dut.v
-TOP_MODULE := dut

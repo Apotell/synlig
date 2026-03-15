@@ -1,4 +1,0 @@
-name: surelog_xc7
-dependencies:
-  - python=3
-  - pip

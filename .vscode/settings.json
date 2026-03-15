@@ -1,0 +1,7 @@
+{
+    "files.exclude": {
+        "**/.gitignore": true
+    },
+    "explorer.excludeGitIgnore": true,
+    "C_Cpp.errorSquiggles": "disabled"
+}
