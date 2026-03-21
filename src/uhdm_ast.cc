@@ -17,6 +17,7 @@
 
 // UHDM
 #include <uhdm/ExprEval.h>
+#include <uhdm/UhdmComparer.h>
 #include <uhdm/uhdm.h>
 #include <uhdm/vpi_user.h>
 
@@ -838,7 +839,7 @@ void UhdmAst::uhdmast_assert_log(const char *expr_str, const char *func, const c
         const char *const svfile = vpi_get_str(vpiFile, obj_h);
         int svline = vpi_get(vpiLineNo, obj_h);
         int svcolumn = vpi_get(vpiColumnNo, obj_h);
-        std::string obj_type_name = UHDM::VpiTypeName(obj_h);
+        std::string obj_type_name = std::string(uhdm::VpiTypeName(obj_h));
         const char *obj_name = vpi_get_str(vpiName, obj_h);
         std::cerr << svfile << ':' << svline << ':' << svcolumn << ": note: When processing object of type '" << obj_type_name << '\'';
         if (obj_name && obj_name[0] != '\0') {
@@ -1718,7 +1719,7 @@ void UhdmAst::visit_default_expr(vpiHandle obj_h)
     });
 }
 
-void UhdmAst::process_array_expr(const UHDM::BaseClass *object)
+void UhdmAst::process_array_expr(const uhdm::BaseClass *object)
 {
     current_node = make_ast_node(AST::AST_CONCAT);
     visit_one_to_many({vpiExpr}, obj_h, [&](AST::AstNode *node) {
@@ -1805,10 +1806,10 @@ AST::AstNode *UhdmAst::process_value(vpiHandle obj_h)
         case vpiStringVal:
             return AST::AstNode::mkconst_str(val.value.str);
         default: {
-            const uhdm_handle *const handle = (const uhdm_handle *)obj_h;
-            const UHDM::BaseClass *const object = (const UHDM::BaseClass *)handle->object;
-            report_error("%.*s:%d: Encountered unhandled constant format %d\n", (int)object->VpiFile().length(), object->VpiFile().data(),
-                         object->VpiLineNo(), val.format);
+            const UhdmHandle *const handle = (const UhdmHandle *)obj_h;
+            const uhdm::BaseClass *const object = (const uhdm::BaseClass *)handle->object;
+            report_error("%.*s:%d: Encountered unhandled constant format %d\n", (int)object->getFile().length(), object->getFile().data(),
+                         object->getStartLine(), val.format);
         }
         }
         // if this constant is under case/casex/casez
@@ -2311,11 +2312,18 @@ void UhdmAst::process_design()
     current_node = make_ast_node(AST::AST_DESIGN);
     AST::AstNode *old_design = shared.current_design;
     shared.current_design = current_node;
-    visit_one_to_many({UHDM::uhdmallInterfaces, UHDM::uhdmtopPackages, UHDM::uhdmtopModules, vpiTaskFunc}, obj_h, [&](AST::AstNode *node) {
+    visit_one_to_many({vpiAllInterfaces, vpiAllPackages, vpiAllModules, vpiTaskFunc}, obj_h, [&](AST::AstNode *node) {
         if (node) {
             shared.top_nodes[node->str] = node;
         }
     });
+
+    //  visit_one_to_many({UHDM::uhdmallInterfaces, UHDM::uhdmtopPackages, UHDM::uhdmtopModules, vpiTaskFunc}, obj_h, [&](AST::AstNode *node) {
+    //     if (node) {
+    //         shared.top_nodes[node->str] = node;
+    //     }
+    // });
+
     visit_one_to_many({vpiTypedef}, obj_h, [&](AST::AstNode *node) {
         if (node) {
             for (auto pair : shared.top_nodes) {
@@ -2462,8 +2470,8 @@ void UhdmAst::process_module()
     });
 
     AST::AstNode *module_node = current_node;
-    const uhdm_handle *const handle = (const uhdm_handle *)obj_h;
-    const auto *const uhdm_obj = (const UHDM::any *)handle->object;
+    const UhdmHandle *const handle = (const UhdmHandle *)obj_h;
+    const auto *const uhdm_obj = (const uhdm::Any *)handle->object;
     const auto current_instance_changer = ScopedValueChanger(shared.current_instance, uhdm_obj);
     // process nodes for parameter evaluation
     std::vector<std::pair<RTLIL::IdString, RTLIL::Const>> parameters;
@@ -2535,7 +2543,7 @@ void UhdmAst::process_module()
     }
     const auto current_top_node_changer = ScopedValueChanger(shared.current_top_node, current_node);
     shared.top_nodes[type] = current_node;
-    visit_one_to_many({vpiInterface, vpiTaskFunc, vpiVariables, vpiPort, vpiNet, vpiArrayNet, vpiGenScopeArray, vpiProcess, vpiContAssign, vpiModule},
+    visit_one_to_many({vpiInterface, vpiTaskFunc, vpiVariable, vpiPort, vpiNet, vpiArrayNet, vpiGenScopeArray, vpiProcess, vpiContAssign, vpiModule},
                       obj_h, [&](AST::AstNode *node) { add_or_replace_child(current_node, node); });
     // move process to the end of the module
     auto process_it = std::find_if(current_node->children.begin(), current_node->children.end(),
@@ -2638,8 +2646,8 @@ void UhdmAst::process_typespec_member()
     vpiHandle ref_typespec_h = vpi_handle(vpiTypespec, obj_h);
     vpiHandle typespec_h = vpi_handle(vpiActual, ref_typespec_h);
     int typespec_type = vpi_get(vpiType, typespec_h);
-    const uhdm_handle *const handle = (const uhdm_handle *)typespec_h;
-    const UHDM::BaseClass *const object = (const UHDM::BaseClass *)handle->object;
+    const UhdmHandle *const handle = (const UhdmHandle *)typespec_h;
+    const uhdm::BaseClass *const object = (const uhdm::BaseClass *)handle->object;
     switch (typespec_type) {
     case vpiBitTypespec:
     case vpiLogicTypespec: {
@@ -2736,18 +2744,18 @@ void UhdmAst::process_typespec_member()
         });
         break;
     case vpiVoidTypespec: {
-        report_error("%.*s:%d: Void typespecs are currently unsupported", (int)object->VpiFile().length(), object->VpiFile().data(),
-                     object->VpiLineNo());
+        report_error("%.*s:%d: Void typespecs are currently unsupported", (int)object->getFile().length(), object->getFile().data(),
+                     object->getStartLine());
         break;
     }
     case vpiClassTypespec: {
-        report_error("%.*s:%d: Class typespecs are unsupported", (int)object->VpiFile().length(), object->VpiFile().data(), object->VpiLineNo());
+        report_error("%.*s:%d: Class typespecs are unsupported", (int)object->getFile().length(), object->getFile().data(), object->getStartLine());
         break;
     }
     default: {
-        report_error("%.*s:%d: Encountered unhandled typespec in process_typespec_member: '%.*s' of type '%s'\n", (int)object->VpiFile().length(),
-                     object->VpiFile().data(), object->VpiLineNo(), (int)object->VpiName().length(), object->VpiName().data(),
-                     UHDM::VpiTypeName(typespec_h).c_str());
+        report_error("%.*s:%d: Encountered unhandled typespec in process_typespec_member: '%.*s' of type '%s'\n", (int)object->getFile().length(),
+                     object->getFile().data(), object->getStartLine(), (int)object->getName().length(), object->getName().data(),
+                     std::string(uhdm::VpiTypeName(typespec_h)).c_str());
         break;
     }
     }
@@ -2756,16 +2764,17 @@ void UhdmAst::process_typespec_member()
     add_multirange_wire(current_node, packed_ranges, unpacked_ranges);
 }
 
-static UHDM::expr *reduce_expression(const UHDM::any *expr, const UHDM::any *inst, const UHDM::any *pexpr)
+static uhdm::Expr *reduce_expression(const uhdm::Any *expr, const uhdm::Any *inst, const uhdm::Any *pexpr)
 {
     log_assert(expr);
     log_assert(inst);
 
-    bool invalidvalue = false;
-    UHDM::ExprEval eval;
-    UHDM::expr *resolved_operation = eval.reduceExpr(expr, invalidvalue, inst, pexpr);
-    if (invalidvalue) {
-        log_file_warning(std::string(expr->VpiFile()), expr->VpiLineNo(), "Could not reduce expression.\n");
+    uhdm::ExprEval eval(nullptr, false);
+    uhdm::Expr *resolved_operation = nullptr;
+    uhdm::Expr *expr_obj = dynamic_cast<uhdm::Expr*>(const_cast<uhdm::Any*>(expr));
+    bool success = eval.reduceExpr(expr_obj, inst, &resolved_operation, false);
+    if (!success) {
+        log_file_warning(std::string(expr->getFile()), expr->getStartLine(), "Could not reduce expression.\n");
     }
     return resolved_operation;
 }
@@ -2778,18 +2787,17 @@ void UhdmAst::process_enum_typespec()
     // Type of enum items (constants) is the same as the enum type.
     current_node = make_ast_node(AST::AST_ENUM);
 
-    const uhdm_handle *const handle = (const uhdm_handle *)obj_h;
-    const auto *enum_object = (const UHDM::enum_typespec *)handle->object;
-    const auto *ref_typespec = enum_object->Base_typespec();
-    const auto *typespec = ref_typespec ? ref_typespec->Actual_typespec() : nullptr;
+    const UhdmHandle *const handle = (const UhdmHandle *)obj_h;
+    const auto *enum_object = (const uhdm::EnumTypespec *)handle->object;
+    const auto *ref_typespec = enum_object->getBaseTypespec();
+    const auto *typespec = ref_typespec ? ref_typespec->getActual() : nullptr;
 
     if (current_node->str.empty()) {
         // anonymous typespec, check if not already created
         log_assert(shared.current_top_node);
         auto check_created_anonymous_enums = [enum_object, this](std::string top_module_name) -> bool {
             for (auto pair : shared.anonymous_enums[top_module_name]) {
-                UHDM::CompareContext ctx;
-                if (pair.first->Compare(enum_object, &ctx) == 0) {
+                if (pair.first == enum_object) {
                     // we already created typedef for this.
                     delete current_node;
                     current_node = make_node(AST::AST_WIRETYPE);
@@ -2819,39 +2827,39 @@ void UhdmAst::process_enum_typespec()
         }
     }
 
-    if (typespec && typespec->UhdmType() == UHDM::uhdmlogic_typespec) {
+    if (typespec && typespec->kUhdmType == uhdm::UhdmType::LogicTypespec) {
         // If it's a logic_typespec, try to reduce expressions inside of it.
         // The `reduceExpr` function needs the whole context of the enum typespec
         //   so it's called here instead of `process_operation` or any other more specific function.
 
-        const UHDM::logic_typespec *logic_typespec_obj = enum_object->Base_typespec()->Actual_typespec()->Cast<const UHDM::logic_typespec *>();
-        std::vector<UHDM::range *> ranges;
-        // Check if ranges exist, as Ranges() returns a pointer to std::vector.
-        if (logic_typespec_obj->Ranges()) {
-            ranges = *(logic_typespec_obj->Ranges());
+        const uhdm::LogicTypespec *logic_typespec_obj = enum_object->getBaseTypespec()->getActual()->Cast<const uhdm::LogicTypespec *>();
+        std::vector<uhdm::Range *> ranges;
+        // Check if ranges exist, as getRanges() returns a pointer to std::vector.
+        if (logic_typespec_obj->getRanges()) {
+            ranges = *(logic_typespec_obj->getRanges());
         }
-        for (UHDM::range *range_obj : ranges) {
+        for (uhdm::Range *range_obj : ranges) {
             // For each range, take both left and right and reduce them if they're of type uhdmoperation.
-            const auto *leftrange_obj = range_obj->Left_expr();
-            const auto *rightrange_obj = range_obj->Right_expr();
+            const auto *leftrange_obj = range_obj->getLeftExpr();
+            const auto *rightrange_obj = range_obj->getRightExpr();
             log_assert(leftrange_obj);
             log_assert(rightrange_obj);
 
-            if (leftrange_obj->UhdmType() == UHDM::uhdmoperation) {
+            if (leftrange_obj->kUhdmType == uhdm::UhdmType::Operation) {
                 // Substitute the previous leftrange with the resolved operation result.
-                const UHDM::any *const instance = enum_object->Instance()    ? enum_object->Instance()
-                                                  : enum_object->VpiParent() ? enum_object->VpiParent()
+                const uhdm::Any *const instance = enum_object->getInstance()    ? enum_object->getInstance()
+                                                  : enum_object->getParent() ? enum_object->getParent()
                                                                              : shared.current_instance;
 
-                range_obj->Left_expr(reduce_expression(leftrange_obj, instance, enum_object->VpiParent()));
+                range_obj->setLeftExpr(reduce_expression(leftrange_obj, instance, enum_object->getParent()));
             }
-            if (rightrange_obj->UhdmType() == UHDM::uhdmoperation) {
+            if (rightrange_obj->kUhdmType == uhdm::UhdmType::Operation) {
                 // Substitute the previous rightrange with the resolved operation result.
-                const UHDM::any *const instance = enum_object->Instance()    ? enum_object->Instance()
-                                                  : enum_object->VpiParent() ? enum_object->VpiParent()
+                const uhdm::Any *const instance = enum_object->getInstance()    ? enum_object->getInstance()
+                                                  : enum_object->getParent() ? enum_object->getParent()
                                                                              : shared.current_instance;
 
-                range_obj->Right_expr(reduce_expression(rightrange_obj, instance, enum_object->VpiParent()));
+                range_obj->setRightExpr(reduce_expression(rightrange_obj, instance, enum_object->getParent()));
             }
         }
     }
@@ -3245,7 +3253,7 @@ void UhdmAst::process_cont_assign()
         process_cont_assign_net();
 }
 
-void UhdmAst::process_assignment(const UHDM::BaseClass *object)
+void UhdmAst::process_assignment(const uhdm::BaseClass *object)
 {
     auto type = vpi_get(vpiBlocking, obj_h) == 1 ? AST::AST_ASSIGN_EQ : AST::AST_ASSIGN_LE;
     bool shift_unsigned = false;
@@ -3324,8 +3332,8 @@ void UhdmAst::process_assignment(const UHDM::BaseClass *object)
         default:
             delete current_node;
             current_node = nullptr;
-            report_error("%.*s:%d: Encountered unhandled compound assignment with operation type %d\n", (int)object->VpiFile().length(),
-                         object->VpiFile().data(), object->VpiLineNo(), op_type);
+            report_error("%.*s:%d: Encountered unhandled compound assignment with operation type %d\n", (int)object->getFile().length(),
+                         object->getFile().data(), object->getStartLine(), op_type);
             return;
         }
         log_assert(current_node->children.size() == 2);
@@ -3362,7 +3370,7 @@ void UhdmAst::process_packed_array_net()
     add_multirange_wire(current_node, packed_ranges, unpacked_ranges);
 }
 
-void UhdmAst::process_array_net(const UHDM::BaseClass *object)
+void UhdmAst::process_array_net(const uhdm::BaseClass *object)
 {
     current_node = make_ast_node(AST::AST_WIRE);
     vpiHandle itr = vpi_iterate(vpiNet, obj_h);
@@ -3462,7 +3470,7 @@ void UhdmAst::process_interface()
     if (shared.top_nodes.find(type) != shared.top_nodes.end()) {
         // Was created before, fill missing
         elaboratedInterface = shared.top_nodes[type];
-        visit_one_to_many({vpiPort, vpiVariables}, obj_h, [&](AST::AstNode *node) {
+        visit_one_to_many({vpiPort, vpiVariable}, obj_h, [&](AST::AstNode *node) {
             if (node) {
                 add_or_replace_child(elaboratedInterface, node);
             }
@@ -3596,15 +3604,15 @@ void UhdmAst::process_always()
     }
 }
 
-void UhdmAst::process_event_control(const UHDM::BaseClass *object)
+void UhdmAst::process_event_control(const uhdm::BaseClass *object)
 {
     current_node = make_ast_node(AST::AST_BLOCK);
     visit_one_to_one({vpiCondition}, obj_h, [&](AST::AstNode *node) {
         if (node) {
             auto process_node = find_ancestor({AST::AST_ALWAYS});
             if (!process_node) {
-                log_error("%.*s:%d: Currently supports only event control stmts inside 'always'\n", (int)object->VpiFile().length(),
-                          object->VpiFile().data(), object->VpiLineNo());
+                log_error("%.*s:%d: Currently supports only event control stmts inside 'always'\n", (int)object->getFile().length(),
+                          object->getFile().data(), object->getStartLine());
             }
             process_node->children.push_back(node);
         }
@@ -3658,7 +3666,7 @@ void UhdmAst::process_begin(bool is_named)
     }
     AST::AstNode *hierarchy_node = nullptr;
     static int unnamed_block_idx = 0;
-    visit_one_to_many({vpiVariables}, obj_h, [&](AST::AstNode *node) {
+    visit_one_to_many({vpiVariable}, obj_h, [&](AST::AstNode *node) {
         if (node) {
             if (!is_named) {
                 if (!hierarchy_node) {
@@ -3699,7 +3707,7 @@ void UhdmAst::process_begin(bool is_named)
         current_node->children.push_back(hierarchy_node);
 }
 
-void UhdmAst::process_operation(const UHDM::BaseClass *object)
+void UhdmAst::process_operation(const uhdm::BaseClass *object)
 {
     auto operation = vpi_get(vpiOpType, obj_h);
     switch (operation) {
@@ -3721,8 +3729,8 @@ void UhdmAst::process_operation(const UHDM::BaseClass *object)
         break;
     case vpiWildEqOp:
     case vpiWildNeqOp: {
-        report_error("%.*s:%d: Wildcard operators are not supported yet\n", (int)object->VpiFile().length(), object->VpiFile().data(),
-                     object->VpiLineNo());
+        report_error("%.*s:%d: Wildcard operators are not supported yet\n", (int)object->getFile().length(), object->getFile().data(),
+                     object->getStartLine());
         break;
     }
     default: {
@@ -3900,8 +3908,8 @@ void UhdmAst::process_operation(const UHDM::BaseClass *object)
             break;
         case vpiPostIncOp: {
             // TODO: Make this an actual post-increment op (currently it's a pre-increment)
-            log_warning("%.*s:%d: Post-incrementation operations are handled as pre-incrementation.\n", (int)object->VpiFile().length(),
-                        object->VpiFile().data(), object->VpiLineNo());
+            log_warning("%.*s:%d: Post-incrementation operations are handled as pre-incrementation.\n", (int)object->getFile().length(),
+                        object->getFile().data(), object->getStartLine());
             [[fallthrough]];
         }
         case vpiPreIncOp: {
@@ -3915,8 +3923,8 @@ void UhdmAst::process_operation(const UHDM::BaseClass *object)
         }
         case vpiPostDecOp: {
             // TODO: Make this an actual post-decrement op (currently it's a pre-decrement)
-            log_warning("%.*s:%d: Post-decrementation operations are handled as pre-decrementation.\n", (int)object->VpiFile().length(),
-                        object->VpiFile().data(), object->VpiLineNo());
+            log_warning("%.*s:%d: Post-decrementation operations are handled as pre-decrementation.\n", (int)object->getFile().length(),
+                        object->getFile().data(), object->getStartLine());
             [[fallthrough]];
         }
         case vpiPreDecOp: {
@@ -3966,8 +3974,8 @@ void UhdmAst::process_operation(const UHDM::BaseClass *object)
         default: {
             delete current_node;
             current_node = nullptr;
-            report_error("%.*s:%d: Encountered unhandled operation type %d\n", (int)object->VpiFile().length(), object->VpiFile().data(),
-                         object->VpiLineNo(), operation);
+            report_error("%.*s:%d: Encountered unhandled operation type %d\n", (int)object->getFile().length(), object->getFile().data(),
+                         object->getStartLine(), operation);
         }
         }
     }
@@ -4436,7 +4444,7 @@ void UhdmAst::process_gen_scope()
     });
 
     visit_one_to_many(
-      {vpiParameter, vpiParamAssign, vpiNet, vpiArrayNet, vpiVariables, vpiContAssign, vpiProcess, vpiModule, vpiGenScopeArray, vpiTaskFunc}, obj_h,
+      {vpiParameter, vpiParamAssign, vpiNet, vpiArrayNet, vpiVariable, vpiContAssign, vpiProcess, vpiModule, vpiGenScopeArray, vpiTaskFunc}, obj_h,
       [&](AST::AstNode *node) {
           if (node) {
               if (get_attribute(node, attr_id::is_type_parameter)) {
@@ -4471,9 +4479,9 @@ void UhdmAst::process_case_item()
             cond_type = AST::AST_CONDZ;
             break;
         default: {
-            const uhdm_handle *const handle = (const uhdm_handle *)obj_h;
-            const UHDM::BaseClass *const object = (const UHDM::BaseClass *)handle->object;
-            report_error("%.*s:%d: Unknown case type", (int)object->VpiFile().length(), object->VpiFile().data(), object->VpiLineNo());
+            const UhdmHandle *const handle = (const UhdmHandle *)obj_h;
+            const uhdm::BaseClass *const object = (const uhdm::BaseClass *)handle->object;
+            report_error("%.*s:%d: Unknown case type", (int)object->getFile().length(), object->getFile().data(), object->getStartLine());
         }
         }
         vpi_release_handle(parent_h);
@@ -4529,20 +4537,20 @@ void UhdmAst::process_case_item()
     });
 }
 
-void UhdmAst::process_range(const UHDM::BaseClass *object)
+void UhdmAst::process_range(const uhdm::BaseClass *object)
 {
     current_node = make_ast_node(AST::AST_RANGE);
     visit_one_to_one({vpiLeftRange, vpiRightRange}, obj_h, [&](AST::AstNode *node) { current_node->children.push_back(node); });
     if (current_node->children.size() > 0) {
         if (current_node->children[0]->str == "unsized") {
-            log_error("%.*s:%d: Currently not supported object of type 'unsized range'\n", (int)object->VpiFile().length(), object->VpiFile().data(),
-                      object->VpiLineNo());
+            log_error("%.*s:%d: Currently not supported object of type 'unsized range'\n", (int)object->getFile().length(), object->getFile().data(),
+                      object->getStartLine());
         }
     }
     if (current_node->children.size() > 1) {
         if (current_node->children[1]->str == "unsized") {
-            log_error("%.*s:%d: Currently not supported object of type 'unsized range'\n", (int)object->VpiFile().length(), object->VpiFile().data(),
-                      object->VpiLineNo());
+            log_error("%.*s:%d: Currently not supported object of type 'unsized range'\n", (int)object->getFile().length(), object->getFile().data(),
+                      object->getStartLine());
         }
     }
 }
@@ -4585,7 +4593,7 @@ void UhdmAst::process_function()
         node->port_id = shared.next_port_id();
         current_node->children.push_back(node);
     });
-    visit_one_to_many({vpiVariables}, obj_h, [&](AST::AstNode *node) { current_node->children.push_back(node); });
+    visit_one_to_many({vpiVariable}, obj_h, [&](AST::AstNode *node) { current_node->children.push_back(node); });
     visit_one_to_one({vpiStmt}, obj_h, [&](AST::AstNode *node) {
         if (node) {
             current_node->children.push_back(node);
@@ -4666,10 +4674,10 @@ void UhdmAst::process_tagged_pattern()
         lhs_node = new AST::AstNode(AST::AST_IDENTIFIER);
         auto ancestor = find_ancestor({AST::AST_WIRE, AST::AST_MEMORY, AST::AST_PARAMETER, AST::AST_LOCALPARAM});
         if (!ancestor) {
-            const uhdm_handle *const handle = (const uhdm_handle *)obj_h;
-            const UHDM::BaseClass *const object = (const UHDM::BaseClass *)handle->object;
-            report_error("%.*s:%d: Couldn't find ancestor for tagged pattern!\n", (int)object->VpiFile().length(), object->VpiFile().data(),
-                         object->VpiLineNo());
+            const UhdmHandle *const handle = (const UhdmHandle *)obj_h;
+            const uhdm::BaseClass *const object = (const uhdm::BaseClass *)handle->object;
+            report_error("%.*s:%d: Couldn't find ancestor for tagged pattern!\n", (int)object->getFile().length(), object->getFile().data(),
+                         object->getStartLine());
         }
         lhs_node->str = ancestor->str;
     }
@@ -4779,15 +4787,16 @@ void UhdmAst::process_tf_call(AST::AstNodeType type)
     // To make it work the called function name is used instead of vpiName from the call object only when it contains package name (detected here
     // by presence of "::").
     // TODO(mglb): This can fail when "::" is just a part of an escaped identifier. Handle such cases properly here and in other places.
-    const uhdm_handle *const handle = (const uhdm_handle *)obj_h;
-    if (handle->type == UHDM::uhdmfunc_call) {
-        const auto *const base_object = (const UHDM::BaseClass *)handle->object;
-        const auto *const fcall = base_object->Cast<const UHDM::func_call *>();
-        if (fcall->Function()) {
-            auto fname = fcall->Function()->VpiFullName();
-            if (fname.find("::") != std::string_view::npos) {
-                current_node->str = fname;
-                sanitize_symbol_name(current_node->str);
+    const UhdmHandle *const handle = (const UhdmHandle *)obj_h;
+    if (handle->type == uhdm::UhdmType::FuncCall) {
+        const auto *const base_object = (const uhdm::BaseClass *)handle->object;
+        const auto *const fcall = base_object->Cast<const uhdm::FuncCall *>();
+        if (fcall) {
+            if (auto name = fcall->getName(); !name.empty()) {
+                if (name.find("::") != std::string_view::npos) {
+                    current_node->str = std::string(name);
+                    sanitize_symbol_name(current_node->str);
+                }
             }
         }
     }
@@ -5081,10 +5090,10 @@ void UhdmAst::process_port()
         case vpiIntegerVar:
             break;
         default: {
-            const uhdm_handle *const handle = (const uhdm_handle *)actual_h;
-            const UHDM::BaseClass *const object = (const UHDM::BaseClass *)handle->object;
-            report_error("%.*s:%d: Encountered unhandled type in process_port: %s\n", (int)object->VpiFile().length(), object->VpiFile().data(),
-                         object->VpiLineNo(), UHDM::VpiTypeName(actual_h).c_str());
+            const UhdmHandle *const handle = (const UhdmHandle *)actual_h;
+            const uhdm::BaseClass *const object = (const uhdm::BaseClass *)handle->object;
+            report_error("%.*s:%d: Encountered unhandled type in process_port: %s\n", (int)object->getFile().length(), object->getFile().data(),
+                         object->getStartLine(), std::string(uhdm::VpiTypeName(actual_h)).c_str());
             break;
         }
         }
@@ -5249,11 +5258,11 @@ void UhdmAst::process_parameter()
                 break;
             }
             default: {
-                const uhdm_handle *const handle = (const uhdm_handle *)typespec_h;
-                const UHDM::BaseClass *const object = (const UHDM::BaseClass *)handle->object;
-                report_error("%.*s:%d: Encountered unhandled typespec in process_parameter: '%.*s' of type '%s'\n", (int)object->VpiFile().length(),
-                             object->VpiFile().data(), object->VpiLineNo(), (int)object->VpiName().length(), object->VpiName().data(),
-                             UHDM::VpiTypeName(typespec_h).c_str());
+                const UhdmHandle *const handle = (const UhdmHandle *)typespec_h;
+                const uhdm::BaseClass *const object = (const uhdm::BaseClass *)handle->object;
+                report_error("%.*s:%d: Encountered unhandled typespec in process_parameter: '%.*s' of type '%s'\n", (int)object->getFile().length(),
+                             object->getFile().data(), object->getStartLine(), (int)object->getName().length(), object->getName().data(),
+                             std::string(uhdm::VpiTypeName(typespec_h)).c_str());
                 break;
             }
             }
@@ -5369,11 +5378,11 @@ void UhdmAst::process_primterm()
     visit_one_to_one({vpiExpr}, obj_h, [&](AST::AstNode *node) { current_node->children.push_back(node); });
 }
 
-void UhdmAst::process_unsupported_stmt(const UHDM::BaseClass *object, bool is_error)
+void UhdmAst::process_unsupported_stmt(const uhdm::BaseClass *object, bool is_error)
 {
     const auto log_func = is_error ? log_error : log_warning;
-    std::string prefix = object->VpiLineNo() ? (std::string(object->VpiFile()) + ":" + std::to_string(object->VpiLineNo()) + ": ") : "";
-    log_func("%sCurrently not supported object of type '%s'\n", prefix.c_str(), UHDM::VpiTypeName(obj_h).c_str());
+    std::string prefix = object->getStartLine() ? (std::string(object->getFile()) + ":" + std::to_string(object->getStartLine()) + ": ") : "";
+    log_func("%sCurrently not supported object of type '%s'\n", prefix.c_str(), std::string(uhdm::VpiTypeName(obj_h)).c_str());
 }
 
 void UhdmAst::process_type_parameter()
@@ -5443,19 +5452,19 @@ AST::AstNode *UhdmAst::process_object(vpiHandle obj_handle)
 {
     obj_h = obj_handle;
     const unsigned object_type = vpi_get(vpiType, obj_h);
-    const uhdm_handle *const handle = (const uhdm_handle *)obj_h;
-    const UHDM::BaseClass *const object = (const UHDM::BaseClass *)handle->object;
+    const UhdmHandle *const handle = (const UhdmHandle *)obj_h;
+    const uhdm::BaseClass *const object = (const uhdm::BaseClass *)handle->object;
     for (auto *obj : shared.nonSynthesizableObjects) {
-        UHDM::CompareContext ctx;
-        if (!object->Compare(obj, &ctx)) {
-            log_warning("%.*s:%d: Skipping non-synthesizable object of type '%s'\n", (int)object->VpiFile().length(), object->VpiFile().data(),
-                        object->VpiLineNo(), UHDM::VpiTypeName(obj_h).c_str());
+        uhdm::UhdmComparer ctx;
+        if (!object->compare(obj, &ctx)) {
+            log_warning("%.*s:%d: Skipping non-synthesizable object of type '%s'\n", (int)object->getFile().length(), object->getFile().data(),
+                        object->getStartLine(), std::string(uhdm::VpiTypeName(obj_h)).c_str());
             return nullptr;
         }
     }
 
     if (shared.debug_flag) {
-        std::cout << indent << "Object '" << object->VpiName() << "' of type '" << UHDM::VpiTypeName(obj_h) << '\'' << std::endl;
+        std::cout << indent << "Object '" << object->getName() << "' of type '" << uhdm::VpiTypeName(obj_h) << '\'' << std::endl;
     }
 
     switch (object_type) {
@@ -5652,7 +5661,7 @@ AST::AstNode *UhdmAst::process_object(vpiHandle obj_handle)
     case vpiHierPath:
         process_hier_path();
         break;
-    case UHDM::uhdmimport_typespec:
+    case (int)uhdm::UhdmType::ImportTypespec:
         break;
     case vpiLogicTypespec:
         process_logic_typespec();
@@ -5723,8 +5732,8 @@ AST::AstNode *UhdmAst::process_object(vpiHandle obj_handle)
         break;
     case vpiProgram:
     default:
-        report_error("%.*s:%d: Encountered unhandled object '%.*s' of type '%s'\n", (int)object->VpiFile().length(), object->VpiFile().data(),
-                     object->VpiLineNo(), (int)object->VpiName().length(), object->VpiName().data(), UHDM::VpiTypeName(obj_h).c_str());
+        report_error("%.*s:%d: Encountered unhandled object '%.*s' of type '%s'\n", (int)object->getFile().length(), object->getFile().data(),
+                     object->getStartLine(), (int)object->getName().length(), object->getName().data(), std::string(uhdm::VpiTypeName(obj_h)).c_str());
         break;
     }
 

@@ -123,19 +123,19 @@ class UhdmAst
     void process_cont_assign();
     void process_cont_assign_net();
     void process_cont_assign_var_init();
-    void process_assignment(const UHDM::BaseClass *object);
+    void process_assignment(const uhdm::BaseClass *object);
     void process_net();
     void process_packed_array_net();
-    void process_array_net(const UHDM::BaseClass *object);
+    void process_array_net(const uhdm::BaseClass *object);
     void process_package();
     void process_interface();
     void process_modport();
     void process_io_decl();
     void process_always();
-    void process_event_control(const UHDM::BaseClass *object);
+    void process_event_control(const uhdm::BaseClass *object);
     void process_initial();
     void process_begin(bool is_named);
-    void process_operation(const UHDM::BaseClass *object);
+    void process_operation(const uhdm::BaseClass *object);
     void process_stream_op();
     void process_list_op();
     void process_cast_op();
@@ -152,7 +152,7 @@ class UhdmAst
     void process_gen_scope();
     void process_case();
     void process_case_item();
-    void process_range(const UHDM::BaseClass *object);
+    void process_range(const uhdm::BaseClass *object);
     void process_return();
     void process_function();
     void process_logic_var();
@@ -181,8 +181,8 @@ class UhdmAst
     void process_primterm();
     void process_type_parameter();
     void simplify_parameter(::Yosys::AST::AstNode *parameter, const std::vector<::Yosys::AST::AstNode *> &parameter_scopes);
-    void process_unsupported_stmt(const UHDM::BaseClass *object, bool is_error = true);
-    void process_array_expr(const UHDM::BaseClass *object);
+    void process_unsupported_stmt(const uhdm::BaseClass *object, bool is_error = true);
+    void process_array_expr(const uhdm::BaseClass *object);
 
     UhdmAst(UhdmAst *p, UhdmAstShared &s, const std::string &i) : parent(p), shared(s), indent(i)
     {

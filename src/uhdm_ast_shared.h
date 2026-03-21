@@ -97,13 +97,13 @@ class UhdmAstShared
 
     // Currently processed UHDM module instance.
     // Used as a fallback when obj->Instance() and obj->vpiParent() are not available.
-    const UHDM::any *current_instance = nullptr;
+    const uhdm::Any *current_instance = nullptr;
 
     // Set of non-synthesizable objects to skip in current design;
-    std::set<const UHDM::BaseClass *> nonSynthesizableObjects;
+    uhdm::AnySet nonSynthesizableObjects;
 
     // Map of anonymous enum types to generated typedefs
-    std::unordered_map<std::string, std::unordered_map<const UHDM::enum_typespec *, std::string>> anonymous_enums;
+    std::unordered_map<std::string, std::unordered_map<const uhdm::EnumTypespec *, std::string>> anonymous_enums;
 };
 
 } // namespace Synlig

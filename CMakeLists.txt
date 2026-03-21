@@ -82,7 +82,7 @@ set(YOSYS_BINARY ${YOSYS_SOURCE_DIR}/yosys)
 
 add_custom_command(
     OUTPUT ${YOSYS_BINARY}
-    # COMMAND make config-gcc
+    # COMMAND make config-gcc #uncomment it for the first time
     COMMAND make CONFIG=gcc -j${CPU_CORES}
     WORKING_DIRECTORY ${YOSYS_SOURCE_DIR}
 )
@@ -104,6 +104,7 @@ if(SYNLIG_USE_HOST_SURELOG)
 else()
 
     set(UHDM_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(UHDM_WITH_PYTHON OFF CACHE BOOL "" FORCE)
     add_subdirectory(third_party/uhdm)
 
     set(UHDM_LIBRARY uhdm)

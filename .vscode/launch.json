@@ -13,7 +13,8 @@
                 "-m",
                 "${workspaceFolder}/out/share/yosys/plugins/systemverilog.so",
                 "-p",
-                "read_uhdm input/surelog.uhdm; synth; show multi_channel_parity"
+                // "read_uhdm input/surelog.uhdm; synth; show parity_unit"
+                "read_uhdm input/surelog.uhdm; synth; show -format png -prefix output parity_unit"
             ],
             "stopAtEntry": false,
             "cwd": "${workspaceFolder}",

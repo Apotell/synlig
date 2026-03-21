@@ -40,13 +40,13 @@ struct UhdmAstFrontend : public UhdmCommonFrontend {
     }
     AST::AstNode *parse(std::string filename) override
     {
-        UHDM::Serializer serializer;
+        uhdm::Serializer serializer;
 
-        std::vector<vpiHandle> restoredDesigns = serializer.Restore(filename);
+        std::vector<vpiHandle> restoredDesigns = serializer.restore(filename);
         vpiHandle designH = restoredDesigns.at(0);
-        UHDM::design *design = UhdmDesignFromVpiHandle(designH);
-        UHDM::SynthSubset *synthSubset =
-          make_new_object_with_optional_extra_true_arg<UHDM::SynthSubset>(&serializer, this->shared.nonSynthesizableObjects, design, false);
+        uhdm::Design *design = UhdmDesignFromVpiHandle(designH);
+        uhdm::SynthSubset *synthSubset =
+          make_new_object_with_optional_extra_true_arg<uhdm::SynthSubset>(&serializer, this->shared.nonSynthesizableObjects, design, false);
         synthSubset->listenDesigns(restoredDesigns);
         delete synthSubset;
         UhdmAst uhdm_ast(this->shared);
@@ -54,7 +54,7 @@ struct UhdmAstFrontend : public UhdmCommonFrontend {
         for (auto design : restoredDesigns)
             vpi_release_handle(design);
 
-        serializer.Purge();
+        serializer.purge();
         return current_ast;
     }
     void call_log_header(RTLIL::Design *design) override { log_header(design, "Executing UHDM frontend.\n"); }
